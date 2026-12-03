@@ -2,7 +2,10 @@
 //!
 //! Toda la lógica vive acá (no en `main.rs`) por compatibilidad con mobile.
 
+pub mod community_cmds;
 mod confirm;
+pub mod external;
+pub mod external_cmds;
 mod youtube;
 
 use std::collections::HashSet;
@@ -102,6 +105,10 @@ pub enum CommandError {
     AiParse(#[from] sdp_core::ParseError),
     #[error("una tarea interna falló inesperadamente: {0}")]
     Task(String),
+    #[error(transparent)]
+    Tiktok(#[from] sdp_core::TiktokError),
+    #[error("{0}")]
+    BadInput(String),
 }
 
 impl From<ConfirmError> for CommandError {
@@ -680,6 +687,8 @@ pub fn run() {
         .try_init();
     tauri::Builder::default()
         .manage(ConfirmStore::new())
+        .manage(community_cmds::CommunityState::default())
+        .manage(external_cmds::ExternalState::default())
         .setup(|app| {
             // Conexión SQLite compartida (P9): se abre una vez y se guarda en State.
             let db = init_db(app.handle())?;
@@ -700,7 +709,21 @@ pub fn run() {
             fetch_video_meta,
             estimate_search,
             run_search,
-            benchmark_channels
+            benchmark_channels,
+            community_cmds::import_tiktok_path,
+            community_cmds::import_tiktok_text,
+            community_cmds::load_youtube_community,
+            community_cmds::load_community_demo,
+            community_cmds::community_view,
+            community_cmds::community_ranking,
+            external_cmds::list_external_sources,
+            external_cmds::preview_external_source,
+            external_cmds::save_external_source,
+            external_cmds::confirm_external_source,
+            external_cmds::remove_external_source,
+            external_cmds::run_external_source,
+            external_cmds::cancel_external_source,
+            external_cmds::external_log
         ])
         .run(tauri::generate_context!())
         .expect("error al iniciar la aplicación Tauri");

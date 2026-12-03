@@ -7,7 +7,7 @@ edition = "2021"
 rust-version = "1.77"
 license = "MIT"
 authors = ["Damian Sire <damiansire@gmail.com>"]
-repository = "https://github.com/damiansire/youtube-community-parser"
+repository = "https://github.com/damiansire/community-handler"
 
 # Versiones pinneadas una sola vez; cada crate hace `dep.workspace = true`.
 [workspace.dependencies]
@@ -21,7 +21,7 @@ tauri-build = { version = "2", features = [] }
 # Cliente HTTP nativo de la ingesta (reemplaza al sidecar Node). rustls-tls para
 # no depender de OpenSSL del sistema (distribuibilidad). json para parseo tipado.
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
-tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "process", "io-util", "sync", "time", "fs"] }
 # La API key no debe quedar en claro en memoria más de lo necesario (F2).
 secrecy = "0.10"
 urlencoding = "2"

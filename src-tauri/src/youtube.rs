@@ -21,6 +21,9 @@ use sdp_core::{Comment, Commenter, SearchHit, SearchPlan, VideoMeta};
 use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
 
+#[path = "youtube_community.rs"]
+mod community;
+
 const API: &str = "https://www.googleapis.com/youtube/v3";
 const HTTP_TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -469,9 +472,16 @@ impl YoutubeClient {
             }
         }
 
-        let resp = self.http.get(&url).send().await?;
+        // `without_url`: the request URL carries the API key, so a network error
+        // must never print it (the message reaches the UI and the logs).
+        let resp = self
+            .http
+            .get(&url)
+            .send()
+            .await
+            .map_err(reqwest::Error::without_url)?;
         let status = resp.status();
-        let body = resp.bytes().await?;
+        let body = resp.bytes().await.map_err(reqwest::Error::without_url)?;
 
         if !status.is_success() {
             return Err(parse_api_error(status.as_u16(), &body));

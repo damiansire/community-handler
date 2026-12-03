@@ -48,6 +48,8 @@ pub enum LlmError {
 /// Contrato del proveedor de IA. Recibe el prompt **ya construido** por el core y
 /// devuelve el **texto crudo** del modelo; el parseo a tipos del dominio lo hace
 /// `sdp-core` (`parse_ideas_response`). Async + dyn-compatible vía `async_trait`.
+// Newer clippy flags the `#[must_use]` that `async_trait` adds to the boxed future.
+#[allow(clippy::double_must_use)]
 #[async_trait]
 pub trait InsightProvider: Send + Sync {
     async fn enhance(&self, prompt: &EnhancePrompt) -> Result<String, LlmError>;
