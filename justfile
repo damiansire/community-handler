@@ -1,4 +1,4 @@
-# Comandos de desarrollo de Subscriptor-Data-Parser.
+# Comandos de desarrollo de community-handler.
 # Un solo gate que CI y dev corren igual: `just check` antes de pushear.
 
 # Formatear el código.
@@ -10,9 +10,10 @@ check:
     cargo fmt --check
     cargo clippy --workspace -- -D warnings
 
-# Correr todos los tests del workspace.
+# Correr todos los tests del workspace y los del front.
 test:
     cargo test --workspace
+    node --test "app/lib/*.test.js"
 
 # Build de las crates por defecto (excluye el sidecar de Node).
 build:

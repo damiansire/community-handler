@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "YouTube Community Parser",
+  "productName": "Community Handler",
   "version": "0.1.0",
   "identifier": "com.damiansire.subscriptor",
   "build": {
@@ -11,7 +11,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "YouTube Community Parser",
+        "title": "Community Handler",
         "width": 1100,
         "height": 760,
         "minWidth": 880,

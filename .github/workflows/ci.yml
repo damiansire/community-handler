@@ -30,6 +30,12 @@ jobs:
       - name: Cache de cargo y target
         uses: Swatinem/rust-cache@v2
 
+      # The external-source tests run a tiny `node -e` script as a fake source, and
+      # the front tests need Node 22+ (it expands the glob itself).
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
       - name: Formato verificado
         run: cargo fmt --all -- --check
 
@@ -38,6 +44,9 @@ jobs:
 
       - name: Tests del workspace
         run: cargo test --workspace
+
+      - name: Tests del front (filtros y búsqueda)
+        run: node --test "app/lib/*.test.js"
 
       - name: Build (incluye src-tauri)
         run: cargo build --workspace

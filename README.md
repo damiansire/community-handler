@@ -1,14 +1,85 @@
-# YouTube Community Parser
+# Community Handler
 
-[![CI](https://github.com/damiansire/youtube-community-parser/actions/workflows/ci.yml/badge.svg)](https://github.com/damiansire/youtube-community-parser/actions/workflows/ci.yml)
+[![CI](https://github.com/damiansire/community-handler/actions/workflows/ci.yml/badge.svg)](https://github.com/damiansire/community-handler/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-A desktop app to **get to know your YouTube community**: from the comments of a
-channel or a video, it shows who comments the **most**, who comments the
-**least**, and the overall shape of your community.
+A desktop app to **handle your community**: it shows, for YouTube and TikTok, every
+comment that still waits for your answer, sorted into categories you can filter and
+search, and it keeps the original community analysis (who comments the **most**, who
+the **least**).
+
+**Read only.** This version never posts, replies to or deletes anything on YouTube or
+TikTok. Answering from the app is a later stage.
+
+![Unanswered view with sample data](docs/pending-view.png)
 
 The goal is to help communities become stronger and get to know each other
 better. Use it ethically and for the common good.
+
+## The unanswered view
+
+- **What counts as unanswered** (one rule, computed once in `sdp-core`, the same on
+  both platforms): a top-level comment with no reply of yours (*new comment*); a reply
+  somebody wrote in a thread after your last reply there (*replied after your answer*);
+  a reply to a comment you wrote yourself, with no later reply of yours (*reply to your
+  comment*).
+- **Content categories**, one per message, tried in this order: sticker/GIF/image
+  without text, only emojis, first/second (arrived early), asks for couples, asks for
+  more or when the next one comes out, praise/laughter/thanks, short (12 characters or
+  fewer), and *opinion, doubt or question* as the rest. They are plain rules with tests
+  (`crates/core/src/community.rs`).
+- **Filters and search**: platform, type, content, video, only people with several
+  pending messages ("repeaters") and free text (accent and case insensitive). Each chip
+  shows how many messages you would get.
+- **Rankings** (most and least active commenters) work over the loaded platforms, all
+  together or one by one, in the *Comunidad* tab.
+
+### Sources
+
+| Platform | How it gets the comments |
+|---|---|
+| YouTube | `commentThreads` of the Data API v3 with an **API key** (no OAuth needed to read): the threads of the whole channel with their replies (1 quota unit per 100 threads, plus 1 for each thread with more replies than the API embeds). Enter the channel id (`UC…`) and the key in the app. |
+| TikTok | Imports a JSON file of comments (`posts` → `comentarios` → `respuestas`, with `es_mio` marking your own messages) written by a download script. Pick the file or paste its path. |
+
+### Local sources: refresh with your own download command
+
+Besides importing a file, the app can run the command that downloads the comments
+(**Fuentes locales → Configurar…**), follow its output live, and load the file it
+leaves. The command is yours and lives only on your machine:
+
+- It is saved in a local file (`sources.json` in the app data folder, or the path in
+  `COMMUNITY_HANDLER_SOURCES`), never in the repository. One command per platform:
+  program, arguments (one per line), working folder, the output file and its format
+  (the TikTok file, or the common model `{ "posts": [...], "threads": [...] }`).
+- **No shell.** The program and each argument are passed as is; shells (`cmd`,
+  `powershell`, `bash`…) are refused. Nothing from a comment or from the network ever
+  becomes part of a command.
+- **You confirm the exact command.** The dialog shows it as it will run. Any change to
+  the program, an argument, the folder, the output or the format needs a new
+  confirmation; an unconfirmed command does not run.
+- **Background, one at a time per platform.** The button *Actualizar* starts it and the
+  window stays usable; the output (stdout/stderr) streams into a panel, with the state
+  (running, finished, failed with its exit code, cancelled, timed out), a **Cancel**
+  that stops the whole process tree and a time limit (30 minutes unless you set another).
+  When it ends well its output file replaces that platform's comments; a file this run
+  did not write is refused.
+- **Keys never go through arguments.** The process inherits the app's environment, so a
+  key it needs goes in an environment variable of your user; the app does not read,
+  store or print it.
+
+Example of the saved file (invented names):
+
+```json
+{ "sources": [ {
+  "platform": "tiktok", "label": "Get comments",
+  "program": "node", "args": ["download-comments.js", "--out", "comments.json"],
+  "cwd": "path/to/your/scripts", "output": "path/to/your/scripts/comments.json",
+  "format": "tiktok", "timeout_secs": 900
+} ] }
+```
+
+Real exports are private: keep them in `datos-reales/` (ignored by git). The repo is
+public and its tests only use invented data.
 
 ## Architecture
 
@@ -19,7 +90,8 @@ channel / video
 [ src-tauri/src/youtube.rs ]  native client (reqwest, async): hits the
    │                       YouTube Data API v3 (commentThreads/playlistItems) → core types
    ▼
-[ sdp-core ]    pure Rust domain: models + rankings (testable, UI-free)
+[ sdp-core ]    pure Rust domain: common community model (Thread/Message), unanswered
+   │                       logic, content categories, summaries, rankings (testable, UI-free)
    │
    ▼
 [ src-tauri ]   Tauri v2 desktop app: #[tauri::command] commands
@@ -38,11 +110,11 @@ the project's original name).
 
 | Folder           | What it is                                                            |
 |------------------|----------------------------------------------------------------------|
-| `crates/core`    | Domain: `Commenter`, `Comment` and the rankings. No network, no UI.  |
+| `crates/core`    | Domain: the common community model, unanswered logic, categories, TikTok file parser, the local-source configuration (validation, fingerprint), `Commenter`, `Comment` and the rankings. No network, no UI. |
 | `crates/storage` | Local SQLite persistence of the history. Each analysis is saved (idempotent upsert, covered by `crates/storage/tests/`) and `analyze_history` re-analyzes it without spending quota again. |
 | `crates/llm`     | `sdp-llm`: multi-provider AI refinement layer (async `dyn`-compatible trait) behind the paid cost-confirmation gate. Adapters tested against a mocked HTTP server (`wiremock`, see `crates/llm/tests/`), no real network. |
-| `src-tauri`      | Tauri v2 backend + native YouTube client (`src/youtube.rs`).         |
-| `app`            | Webview frontend.                                                    |
+| `src-tauri`      | Tauri v2 backend + native YouTube client (`src/youtube.rs`, `src/youtube_community.rs`) + the community commands (`src/community_cmds.rs`) + the local sources runner (`src/external.rs`) and its commands (`src/external_cmds.rs`). |
+| `app`            | Webview frontend. `lib/pending-filter.js` and `lib/source-form.js` (pure, tested with `node --test`), `pending-view.js` (the unanswered screen) and `sources-view.js` (local sources). |
 
 ## API key threat model
 
@@ -117,20 +189,27 @@ cargo test -p sdp-core -p sdp-llm
 # Native YouTube client + persistence tests (requires MSVC to link)
 cargo test -p sdp-desktop -p sdp-storage
 
+# Front-end tests (filters and search)
+node --test "app/lib/*.test.js"
+
+# Sanity numbers over a private tiktok.json (prints counts only)
+COMMUNITY_TIKTOK_JSON=$PWD/datos-reales/tiktok.json cargo test -p sdp-core --test real_tiktok -- --ignored --nocapture
+
 # Launch the desktop app (requires MSVC + Build Tools + @tauri-apps/cli)
 cargo tauri dev
 ```
 
-The app opens with a **"View with sample data"** button to explore the interface
-without an API key. For real data, paste the channel or video ID and your API key.
+The app has a **"Ver con datos de ejemplo"** button to explore the unanswered view
+without keys. For real data import a TikTok file and/or enter the YouTube channel id
+and your API key.
 
 ## Status
 
-In-progress conversion of the original parser (Node, 2021) into a tracking system
-in Rust. Done: tested domain, **native ingestion in Rust** (reqwest, no Node
-sidecar — the app is distributable), **local persistence (SQLite) wired** to the
-commands (each analysis is saved and `analyze_history` re-analyzes without
-spending quota), **configurable quota caps** with partial results (F4), a **"view
-accumulated history" button** that re-analyzes the local store without spending
-quota, app scaffold and UI. Pending: packaging/installing the desktop app
-(requires the Build Tools above).
+Done: the read-only unanswered view for YouTube (API key) and TikTok (file import)
+with explicit, tested categories, filters, search and cross-platform rankings.
+The app can also run a local download command per platform (see above). Pending: answering from the app (a later stage, needs OAuth for YouTube and has no
+public API on TikTok), opening a post from its card, persisting the last read, and
+packaging/installing the desktop app (requires the Build Tools above).
+
+This project grew out of *YouTube Community Parser* (the community analysis and the
+creator tools below the *Herramientas* tab are still there).
