@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>YouTube Community Parser</title>
+    <title>Community Handler</title>
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
@@ -12,11 +12,55 @@
         <div class="brand">
           <span class="brand__mark" aria-hidden="true"></span>
           <div>
-            <h1 class="brand__name" title="YouTube Community Parser">YCP</h1>
-            <p class="brand__tag">Conocé a tu comunidad</p>
+            <h1 class="brand__name">Community Handler</h1>
+            <p class="brand__tag">Lo que falta responder</p>
           </div>
         </div>
 
+        <section class="sources" aria-label="Fuentes de comentarios">
+          <h2 class="panel__title">Sin responder</h2>
+          <p class="panel__hint">Solo lectura: no publica ni borra nada.</p>
+
+          <div class="extsrc">
+            <div class="extsrc__head">
+              <span class="extsrc__title">Fuentes locales</span>
+              <button id="ext-config" class="linkbtn" type="button">Configurar…</button>
+            </div>
+            <ul id="ext-list" class="extsrc__list"></ul>
+            <p id="ext-empty" class="panel__hint">Sin fuentes: configurá un comando local que baje los comentarios y la app lo ejecuta por vos.</p>
+          </div>
+
+          <div class="field">
+            <label for="tt-path">TikTok: archivo tiktok.json</label>
+            <input id="tt-path" type="text" placeholder="C:\ruta\tiktok.json"
+              autocomplete="off" spellcheck="false" />
+          </div>
+          <div class="row">
+            <button id="tt-import" class="btn" type="button">Importar TikTok</button>
+            <label class="btn btn--ghost filebtn" for="tt-file">Elegir archivo…</label>
+            <input id="tt-file" type="file" accept=".json,application/json" hidden />
+          </div>
+
+          <div class="field">
+            <label for="yt-channel">YouTube: ID del canal (UC…)</label>
+            <input id="yt-channel" type="text" placeholder="UCxxxxxxxxxxxxxxxxxxxxxx"
+              autocomplete="off" spellcheck="false" />
+          </div>
+          <div class="field">
+            <label for="apikey">API key de YouTube Data v3</label>
+            <input id="apikey" name="apikey" type="password" placeholder="Necesaria para datos reales"
+              autocomplete="off" spellcheck="false" />
+          </div>
+          <div class="field field--short">
+            <label for="yt-pages">Páginas a leer (100 hilos c/u, 1 unidad)</label>
+            <input id="yt-pages" type="number" min="1" max="200" value="30" />
+          </div>
+          <button id="yt-load" class="btn" type="button">Traer sin responder de YouTube</button>
+          <button id="cm-demo" class="btn btn--ghost" type="button">Ver con datos de ejemplo</button>
+          <p id="cm-status" class="status" role="status"></p>
+        </section>
+
+        <h2 class="panel__title panel__title--rule">Análisis de comunidad</h2>
         <form id="form" class="form">
           <div class="field">
             <label for="target">Canal o video de YouTube</label>
@@ -35,11 +79,6 @@
             </label>
           </fieldset>
 
-          <div class="field">
-            <label for="apikey">API key de YouTube Data v3</label>
-            <input id="apikey" name="apikey" type="password" placeholder="Necesaria para datos reales"
-              autocomplete="off" spellcheck="false" />
-          </div>
 
           <button id="run" class="btn" type="submit">Analizar comunidad</button>
           <button id="history" class="btn btn--ghost" type="button"
@@ -50,10 +89,90 @@
       </aside>
 
       <main class="stage">
+        <nav class="tabs" role="tablist" aria-label="Secciones">
+          <button class="tabs__btn" role="tab" id="tab-pending" data-tab="pending"
+            aria-controls="pane-pending" aria-selected="true">Sin responder
+            <span id="tab-pending-n" class="tabs__n" hidden></span></button>
+          <button class="tabs__btn" role="tab" id="tab-community" data-tab="community"
+            aria-controls="pane-community" aria-selected="false">Comunidad</button>
+          <button class="tabs__btn" role="tab" id="tab-tools" data-tab="tools"
+            aria-controls="pane-tools" aria-selected="false">Herramientas</button>
+        </nav>
+
+        <div id="pane-pending" class="pane" role="tabpanel" aria-labelledby="tab-pending">
+          <section id="src-log" class="srclog" hidden aria-label="Salida de la fuente local">
+            <header class="srclog__head">
+              <strong id="src-log-title">Fuente local</strong>
+              <span id="src-log-state" class="srclog__state"></span>
+              <span class="srclog__spacer"></span>
+              <button id="src-log-cancel" class="linkbtn" type="button" hidden>Cancelar</button>
+              <button id="src-log-close" class="linkbtn" type="button">Ocultar</button>
+            </header>
+            <pre id="src-log-pre" class="srclog__pre" tabindex="0" aria-live="off"></pre>
+          </section>
+
+          <section id="pend-empty" class="empty">
+            <h2>Lo que todavía no contestaste, ordenado.</h2>
+            <p>Importá el archivo de TikTok o traé los comentarios de tu canal de YouTube
+              y vas a ver acá cada mensaje sin responder, con su categoría, para
+              filtrarlos y buscarlos. Si querés ver cómo se ve, probá los datos de ejemplo.</p>
+          </section>
+
+          <section id="pend-main" hidden>
+            <header class="pend-head">
+              <div class="stat"><span class="stat__num" id="pend-total">0</span><span class="stat__lbl">sin responder</span></div>
+              <div class="stat"><span class="stat__num" id="pend-people">0</span><span class="stat__lbl">personas</span></div>
+              <div class="stat"><span class="stat__num" id="pend-posts">0</span><span class="stat__lbl">videos</span></div>
+              <ul id="pend-sources" class="srcs"></ul>
+            </header>
+
+            <div class="filters">
+              <div class="filters__row">
+                <span class="filters__lbl">Plataforma</span>
+                <div id="f-platform" class="chips" role="group" aria-label="Plataforma"></div>
+                <input id="f-query" class="search" type="search" placeholder="Buscar texto, usuario o contexto"
+                  autocomplete="off" spellcheck="false" aria-label="Buscar" />
+              </div>
+              <div class="filters__row">
+                <span class="filters__lbl">Video</span>
+                <select id="f-post" class="select select--grow" aria-label="Video"></select>
+                <button id="f-repeaters" class="fchip" type="button" aria-pressed="false">Solo repetidores</button>
+                <select id="f-sort" class="select" aria-label="Orden">
+                  <option value="new">Más nuevos primero</option>
+                  <option value="old">Más viejos primero</option>
+                  <option value="likes">Más likes primero</option>
+                </select>
+              </div>
+              <div class="filters__row">
+                <span class="filters__lbl">Tipo</span>
+                <div id="f-kind" class="chips" role="group" aria-label="Tipo"></div>
+              </div>
+              <div class="filters__row">
+                <span class="filters__lbl">Contenido</span>
+                <div id="f-content" class="chips" role="group" aria-label="Contenido"></div>
+              </div>
+              <div id="f-user" class="userpill" hidden></div>
+            </div>
+
+            <div class="listbar">
+              <span id="list-count" aria-live="polite"></span>
+              <button id="f-clear" class="linkbtn" type="button" hidden>Limpiar filtros</button>
+            </div>
+            <ol id="pend-list" class="plist"></ol>
+            <button id="pend-more" class="btn btn--ghost more" type="button" hidden>Mostrar más</button>
+          </section>
+        </div>
+
+        <div id="pane-community" class="pane" role="tabpanel" aria-labelledby="tab-community" hidden>
+          <div class="rank-bar">
+            <span class="filters__lbl">Ranking de lo cargado</span>
+            <div id="r-platform" class="chips" role="group" aria-label="Plataforma del ranking"></div>
+          </div>
         <section id="empty" class="empty">
           <h2>Tu padrón de comentaristas, ordenado.</h2>
-          <p>Analizá un canal o video y vas a ver quiénes son los que más participan,
-            quiénes los que menos, y la forma completa de tu comunidad.</p>
+          <p>Cargá TikTok o YouTube (o analizá un canal o video desde la izquierda) y vas a ver
+            quiénes son los que más participan, quiénes los que menos, y la forma completa
+            de tu comunidad.</p>
         </section>
 
         <section id="results" class="results" hidden>
@@ -108,6 +227,9 @@
           </section>
         </section>
 
+        </div>
+
+        <div id="pane-tools" class="pane" role="tabpanel" aria-labelledby="tab-tools" hidden>
         <!-- Herramientas de creador (F6/F9): minan el histórico local y traen
              metadata real. Lo caro pasa por el gate de costo (confirmCost). -->
         <section id="tools" class="tools">
@@ -278,6 +400,7 @@
             <ul id="search-out" class="videos" hidden></ul>
           </article>
         </section>
+        </div>
       </main>
     </div>
 
@@ -295,7 +418,75 @@
       </div>
     </div>
 
+    <!-- Fuente local: configurar y confirmar el comando exacto que se ejecuta. -->
+    <div id="ext-modal" class="modal" hidden>
+      <div class="modal__card modal__card--wide" role="dialog" aria-modal="true" aria-labelledby="ext-title" tabindex="-1">
+        <h3 id="ext-title" class="modal__title">Fuente local</h3>
+        <p id="ext-intro" class="modal__summary"></p>
+        <form id="ext-form" class="extform" autocomplete="off">
+          <div class="extform__row">
+            <div class="field">
+              <label for="ext-platform">Plataforma</label>
+              <select id="ext-platform" class="select">
+                <option value="tiktok">TikTok</option>
+                <option value="youtube">YouTube</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="ext-label">Nombre del botón</label>
+              <input id="ext-label" type="text" placeholder="Obtener comentarios" spellcheck="false" />
+            </div>
+          </div>
+          <div class="field">
+            <label for="ext-program">Programa</label>
+            <input id="ext-program" type="text" placeholder="node" spellcheck="false" />
+          </div>
+          <div class="field">
+            <label for="ext-args">Argumentos (uno por línea)</label>
+            <textarea id="ext-args" class="textarea" rows="3" spellcheck="false"></textarea>
+          </div>
+          <div class="field">
+            <label for="ext-cwd">Carpeta de trabajo (opcional)</label>
+            <input id="ext-cwd" type="text" spellcheck="false" />
+          </div>
+          <div class="field">
+            <label for="ext-output">Archivo que deja</label>
+            <input id="ext-output" type="text" spellcheck="false" />
+          </div>
+          <div class="extform__row">
+            <div class="field">
+              <label for="ext-format">Formato</label>
+              <select id="ext-format" class="select">
+                <option value="tiktok">Archivo de TikTok</option>
+                <option value="common">Formato común</option>
+              </select>
+            </div>
+            <div class="field field--short">
+              <label for="ext-timeout">Máx. (s)</label>
+              <input id="ext-timeout" type="number" min="1" max="86400" placeholder="1800" />
+            </div>
+          </div>
+        </form>
+        <div class="extpreview">
+          <h4 class="corpus__sub">Se va a ejecutar exactamente esto</h4>
+          <pre id="ext-preview" class="extpreview__cmd"></pre>
+          <p id="ext-error" class="status" data-kind="error" role="alert"></p>
+          <p class="cost-note">Sin shell: el programa y cada argumento se pasan tal cual. Si lo cambiás, hay que confirmar de nuevo.</p>
+        </div>
+        <div class="modal__actions">
+          <button id="ext-remove" class="btn btn--ghost" type="button">Quitar esta fuente</button>
+          <span class="srclog__spacer"></span>
+          <button id="ext-cancel" class="btn btn--ghost" type="button">Cancelar</button>
+          <button id="ext-save" class="btn" type="button">Guardar y confirmar</button>
+        </div>
+      </div>
+    </div>
+
     <script src="lib/escape-html.js"></script>
+    <script src="lib/pending-filter.js"></script>
     <script src="main.js"></script>
+    <script src="pending-view.js"></script>
+    <script src="lib/source-form.js"></script>
+    <script src="sources-view.js"></script>
   </body>
 </html>
