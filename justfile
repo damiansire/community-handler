@@ -1,28 +1,36 @@
 # Comandos de desarrollo de community-handler.
-# Un solo gate que CI y dev corren igual: `just check` antes de pushear.
+# `just ci` corre el mismo gate que el CI (.github/workflows/ci.yml).
 
 # Formatear el código.
 fmt:
-    cargo fmt
+    cargo fmt --all
 
-# Gate de calidad: formato verificado + clippy sin warnings.
+# Formato verificado + clippy sin warnings (todo el workspace, incluidos los tests).
 check:
-    cargo fmt --check
-    cargo clippy --workspace -- -D warnings
+    cargo fmt --all -- --check
+    cargo clippy --workspace --all-targets -- -D warnings
 
-# Correr todos los tests del workspace y los del front.
+# Tests del workspace y del front (filtros, formulario de fuentes, nombres globales).
 test:
     cargo test --workspace
     node --test "app/lib/*.test.js"
 
-# Build de las crates por defecto (excluye el sidecar de Node).
+# Build de todo el workspace.
 build:
-    cargo build
+    cargo build --workspace
+
+# El gate completo del CI (mismos comandos).
+ci: check test build
 
 # Build optimizado.
 build-release:
     cargo build --release
 
-# Correr la app de escritorio en modo dev (requiere el front buildeado).
+# Abrir la app de escritorio. La interfaz (app/) se embebe al compilar: tras
+# editarla, volver a correr este comando.
+run:
+    cargo run -p sdp-desktop
+
+# Modo dev de Tauri (requiere `cargo install tauri-cli`).
 dev:
     cargo tauri dev

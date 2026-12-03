@@ -1,6 +1,43 @@
-# Plan — Ecosistema para creadores (ideas de video + SEO + benchmark)
+# Plan — Community Handler (antes: ecosistema para creadores)
 
-## Context
+## Estado (2026-12-03)
+
+El proyecto nació como *YouTube Community Parser* (análisis de comunidad + herramientas de
+creador, fases F6–F12 más abajo) y ahora es **Community Handler**: además, una vista de
+**comentarios sin responder** de varias plataformas. Lo de abajo marca qué está hecho.
+
+| Hito | Estado |
+|---|---|
+| F6 Keywords y temas (`text.rs`) | Hecho |
+| F7 Ideas de video (`ideas.rs`) | Hecho |
+| F8 SEO heurístico (`seo.rs`) | Hecho |
+| F9 Metadata de videos + gate de costo (`cost.rs`, `confirm.rs`) | Hecho |
+| F10 Búsqueda / trending detrás del gate | Hecho |
+| F11 Benchmark de competidores (`benchmark.rs`) | Hecho |
+| F12 Capa de IA multi-proveedor (`crates/llm`) | Hecho |
+| Formato común de comentario y lógica de «sin responder» / categorías (`community.rs`) | Hecho |
+| Fuente YouTube por API key (`youtube_community.rs`) y TikTok por archivo (`tiktok.rs`) | Hecho |
+| Fuentes locales: comando configurable por plataforma, confirmado y cancelable | Hecho |
+| Vista «sin responder»: filtros, búsqueda, repetidores, rankings entre plataformas | Hecho |
+| Tests de documentación (ejemplos del README, links) y guardas de repo público | Hecho |
+
+**Pendiente (siguiente paso):**
+
+1. **Publicar respuestas desde la app.** Hoy es solo lectura (D-2). YouTube exige OAuth;
+   TikTok no tiene API pública para responder. Pide su propia decisión de seguridad y de
+   confirmación por acción.
+2. **Más plataformas**: una plataforma nueva es un traductor al formato común (`Thread` /
+   `Message`); la lógica, las categorías y la interfaz ya sirven.
+3. Abrir el video desde su tarjeta.
+4. Guardar la última lectura de YouTube para no gastar cuota al abrir.
+5. Empaquetar e instalar la app de escritorio.
+
+El resto de este archivo es el plan original de las herramientas de creador, que se conserva
+como referencia histórica.
+
+---
+
+## Context (histórico, al arrancar F6)
 
 Hoy `Subscriptor-Data-Parser` es estrictamente **análisis de comunidad**: ingesta
 comentarios (YouTube Data API v3) y rankea quién comenta más/menos
@@ -230,9 +267,10 @@ intercambiables tras el mismo contrato.
 - **Boundaries**: `sdp-core` puro (sin red/UI/I-O), `sdp-storage` sin red/UI,
   `youtube.rs` sin cache/persistencia, `lib.rs` orquesta. Si aparece un import "al
   revés", parar y reubicar.
-- **Commits**: conventional en español (`feat(core): …`, `feat(ingest): …`,
-  `feat(storage): …`, `feat(llm): …`), **sin** atribución a Claude. Commit/push
-  solo cuando se pida; **nunca push sábados/domingos**.
+- **Commits**: conventional commits en inglés (`feat(core): …`, `feat(ingest): …`,
+  `feat(storage): …`, `feat(llm): …`), con rutas explícitas. Commit/push
+  solo cuando se pida; **nunca push sábados/domingos**. Repo público: cero datos reales
+  ni referencias (ver `CLAUDE.md`).
 - **UI renderizada**: pasar el loop de `design-reviewer` antes de dar por terminada
   cada pantalla nueva (temas, ideas, SEO, benchmark).
 
@@ -247,6 +285,7 @@ intercambiables tras el mismo contrato.
 - **End-to-end**: `cargo tauri dev`, validar que cada operación cara muestra el
   modal de costo y **no** ejecuta sin confirmación explícita.
 
-## Próximo paso sugerido
+## Próximo paso sugerido (original, ya cumplido)
 Arrancar por **F6** (keywords/temas) — costo 0, todo en `sdp-core` con tests, sin
-tocar red ni UI primero. Es la base de F7 (ideas) y F8 (SEO).
+tocar red ni UI primero. Es la base de F7 (ideas) y F8 (SEO). **Hecho**: el siguiente paso
+vigente está al principio de este archivo, en «Estado».

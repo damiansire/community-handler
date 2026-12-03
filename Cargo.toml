@@ -18,9 +18,11 @@ thiserror = "2"
 rusqlite = { version = "0.32", features = ["bundled"] }
 tauri = { version = "2", features = [] }
 tauri-build = { version = "2", features = [] }
-# Cliente HTTP nativo de la ingesta (reemplaza al sidecar Node). rustls-tls para
+# Cliente HTTP nativo de la ingesta de YouTube (sin sidecar Node). rustls-tls para
 # no depender de OpenSSL del sistema (distribuibilidad). json para parseo tipado.
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+# process/io-util/sync/time: ejecutar fuentes locales (src-tauri/src/external.rs);
+# fs: leer la configuración y los archivos de salida.
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "process", "io-util", "sync", "time", "fs"] }
 # La API key no debe quedar en claro en memoria más de lo necesario (F2).
 secrecy = "0.10"
@@ -37,7 +39,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # Servidor HTTP mockeado para tests de los adaptadores (sin red real).
 wiremock = "0.6"
 
-# Deps optimizadas incluso en dev (sidecar/parsing corren rápido) mientras
+# Deps optimizadas incluso en dev (parseo y SQLite corren rápido) mientras
 # nuestro código queda en opt-level=0 para compilar veloz.
 [profile.dev.package."*"]
 opt-level = 3

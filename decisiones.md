@@ -58,7 +58,8 @@ muestra lo leído marcado como parcial.
 ## D-7 — TikTok se importa de un archivo JSON
 
 Se elige el archivo o se pega su ruta (se recuerda la última). No hay conexión directa con
-TikTok.
+TikTok. **Ampliada por D-10**: además se puede ejecutar un comando local que deja ese archivo
+(sigue vigente la importación manual).
 
 ## D-8 — El repo es público: no lleva nada real, de ningún tipo
 
@@ -101,3 +102,24 @@ los tests usan una fuente falsa (`node -e`) que escribe JSON inventado.
 - Las claves no pasan por argumentos: el hijo hereda el entorno de la app y nunca se leen,
   guardan ni imprimen. Al terminar bien se lee el archivo de salida, y se rechaza uno que esa
   ejecución no escribió (fecha de modificación anterior al inicio).
+
+## D-12 — La documentación se verifica con tests
+
+Los ejemplos JSON del README (formato común, archivo de TikTok y `sources.json`) se parsean
+con el código real y sus links y anclas internos se comprueban
+(`crates/core/tests/readme_examples.rs`): un formato que cambia sin actualizar el README rompe
+el build. El README es la documentación para humanos (formatos, categorías con sus reglas,
+fuentes, arquitectura y modelos de amenaza); `CLAUDE.md` tiene las reglas de trabajo y
+`plan.md` el estado y lo pendiente. Los comandos documentados son los del CI.
+
+## D-13 — Guardas locales para el repo público
+
+Además de D-8, cada máquina de desarrollo lleva guardas locales **sin versionar**
+(`pre-commit`, `commit-msg`, `pre-push`) que leen una lista de términos prohibidos de un archivo
+**fuera** del repo (los términos mismos son referencias) y bloquean: términos en el diff, en un
+nombre de archivo, en el mensaje, en la identidad del autor o en el nombre de la rama; archivos
+de `datos-reales/` o de la carpeta de datos de la app; y `.json`/`.md`/imágenes nuevos fuera de
+las rutas acordadas (documentos del proyecto y carpetas `fixtures`). `pre-push` revisa todos los
+commits que se suben. Si falta la lista, bloquean (fallan cerrado). El historial se reescribió una
+vez para cumplir D-8; GitHub puede conservar los commits viejos por su SHA hasta que su soporte
+los purgue.
