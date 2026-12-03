@@ -4,16 +4,24 @@
 //! para responder *quiénes comentan más y quiénes menos*. Se testea sin UI.
 
 pub mod benchmark;
+pub mod community;
 pub mod cost;
 pub mod ideas;
 pub mod insight;
 pub mod models;
 pub mod ranking;
 pub mod seo;
+pub mod sources;
 pub mod text;
+pub mod tiktok;
 
 pub use benchmark::{
     benchmark, profile_channel, BenchmarkGap, BenchmarkGapKind, BenchmarkReport, ChannelProfile,
+};
+pub use community::{
+    classify_content, pending, person_key, ranking_inputs, summarize, Community, ContentCategory,
+    Message, PendingItem, PendingKind, PendingSummary, Platform, Post, PostPending, Repeater,
+    Tally, Thread,
 };
 pub use cost::{
     estimate_search, estimate_video_meta, needs_optin, CostEstimate, CostKind, CostLine, CostPolicy,
@@ -31,6 +39,11 @@ pub use seo::{
     audit_description, audit_seo, audit_tags, audit_title, SeoFinding, SeoInput, SeoReport,
     SeoSeverity,
 };
+pub use sources::{
+    ExternalSource, SourceConfigError, SourceFormat, SourcesConfig, DEFAULT_TIMEOUT_SECS,
+    MAX_TIMEOUT_SECS,
+};
 pub use text::{
     cluster_topics, corpus_insights, extract_keywords, CorpusInsights, KeywordStats, Topic,
 };
+pub use tiktok::{parse_tiktok, TiktokError, TiktokImport};
