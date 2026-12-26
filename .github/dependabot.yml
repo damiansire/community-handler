@@ -16,6 +16,10 @@ updates:
       # test crates travel together. No majors: one that needs code changes would hold
       # back the rest. For Cargo, a new 0.x minor counts as a major.
       cargo-minor-patch:
+        # Without this, Dependabot ranks the group above the wildcards of the tauri one and
+        # takes its packages.
+        patterns:
+          - "*"
         update-types:
           - minor
           - patch
