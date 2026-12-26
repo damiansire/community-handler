@@ -15,7 +15,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 chrono = { version = "0.4", features = ["serde"] }
 thiserror = "2"
-rusqlite = { version = "0.32", features = ["bundled"] }
+# fallible_uint: a u64 that does not fit in SQLite's i64 is an error when saving. Without
+# it u64 has no conversion, and an `as i64` cast would store a negative number.
+rusqlite = { version = "0.44", features = ["bundled", "fallible_uint"] }
 tauri = { version = "2", features = [] }
 # 2.8 links the Windows manifest (Common-Controls v6) into the test executables too;
 # without it the IPC tests do not start.
