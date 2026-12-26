@@ -4,7 +4,6 @@ members = ["crates/core", "crates/storage", "crates/llm", "src-tauri"]
 
 [workspace.package]
 edition = "2021"
-rust-version = "1.77"
 license = "MIT"
 authors = ["Damian Sire <damiansire@gmail.com>"]
 repository = "https://github.com/damiansire/community-handler"
