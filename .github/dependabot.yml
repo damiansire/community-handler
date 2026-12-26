@@ -1,0 +1,37 @@
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 10
+    groups:
+      # Tauri's crates ask for each other by minor version, so they move together,
+      # majors included. This is also what lets glib move: Tauri picks it on Linux.
+      tauri:
+        patterns:
+          - tauri
+          - "tauri-*"
+      # Everything here ends up in one app, not in a published library, so runtime and
+      # test crates travel together. No majors: one that needs code changes would hold
+      # back the rest. For Cargo, a new 0.x minor counts as a major.
+      cargo-minor-patch:
+        update-types:
+          - minor
+          - patch
+      cargo-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns:
+          - "*"
