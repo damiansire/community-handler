@@ -20,7 +20,7 @@ jobs:
     name: fmt + clippy + test + build
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Instalar toolchain Rust (MSVC) con rustfmt y clippy
         uses: dtolnay/rust-toolchain@stable
@@ -32,7 +32,7 @@ jobs:
 
       # The external-source tests run a tiny `node -e` script as a fake source, and
       # the front tests need Node 22+ (it expands the glob itself).
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
 
