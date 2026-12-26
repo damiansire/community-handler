@@ -384,6 +384,32 @@ mod tests {
         assert_eq!(comments[0].like_count, 99);
     }
 
+    #[test]
+    fn rejects_likes_above_i64_max_and_saves_nothing() {
+        let mut store = Store::open_in_memory().unwrap();
+        let max = i64::MAX as u64;
+
+        store
+            .save_comments(&[comment("c1", "ana", max, 10)])
+            .unwrap();
+        assert_eq!(store.all_comments().unwrap()[0].like_count, max);
+
+        // The second one does not fit: the whole batch is rolled back, "c2" included.
+        let batch = [
+            comment("c2", "ana", 1, 10),
+            comment("c3", "ana", max + 1, 10),
+        ];
+        let err = store.save_comments(&batch).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                StoreError::Sqlite(rusqlite::Error::ToSqlConversionFailure(_))
+            ),
+            "{err:?}"
+        );
+        assert_eq!(store.all_comments().unwrap().len(), 1);
+    }
+
     fn video_meta(id: &str, views: Option<u64>) -> VideoMeta {
         VideoMeta {
             video_id: id.into(),
