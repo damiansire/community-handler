@@ -17,7 +17,9 @@ chrono = { version = "0.4", features = ["serde"] }
 thiserror = "2"
 rusqlite = { version = "0.32", features = ["bundled"] }
 tauri = { version = "2", features = [] }
-tauri-build = { version = "2", features = [] }
+# 2.8 links the Windows manifest (Common-Controls v6) into the test executables too;
+# without it the IPC tests do not start.
+tauri-build = { version = "2.8", features = [] }
 # Cliente HTTP nativo de la ingesta de YouTube (sin sidecar Node). rustls-tls para
 # no depender de OpenSSL del sistema (distribuibilidad). json para parseo tipado.
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }

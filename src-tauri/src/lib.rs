@@ -241,11 +241,7 @@ fn sample() -> (Vec<Comment>, Vec<Commenter>) {
 
 /// Comandos expuestos también fuera del crate (hoy solo `analyze_demo`), para
 /// que `tests/ipc_boundary.rs` pueda registrarlos con `generate_handler!` e
-/// invocarlos desde el borde IPC real. Esos tests viven como test de
-/// integración (no unitario) a propósito: `tauri::test` linkea
-/// `comctl32!TaskDialogIndirect` (v6, activada por manifest) y solo los targets
-/// `[[test]]` reciben el manifest de `build.rs` vía `rustc-link-arg-tests`; en
-/// el harness unitario el exe muere al cargar con STATUS_ENTRYPOINT_NOT_FOUND.
+/// invocarlos desde el borde IPC real.
 ///
 /// Va en un módulo (no en la raíz del crate) porque un `#[tauri::command] pub`
 /// en la raíz colisiona consigo mismo: el macro genera `#[macro_export]` (que

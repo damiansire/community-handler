@@ -10,12 +10,10 @@
 //! necesitar `AppHandle`/`State` (no toca SQLite ni red), lo que lo hace
 //! invocable con `tauri::test::mock_builder` sin tener que mockear el `Db`.
 //!
-//! Es un test de INTEGRACIÓN (target `[[test]]`, no `#[cfg(test)]` en el lib) a
-//! propósito: `tauri::test` linkea `comctl32!TaskDialogIndirect`, que solo
-//! existe en la Common-Controls v6 activada por manifest. `build.rs` embebe ese
-//! manifest en los targets de test vía `rustc-link-arg-tests`, que Cargo solo
-//! aplica a targets `[[test]]`; dentro del harness unitario el exe muere al
-//! cargar con STATUS_ENTRYPOINT_NOT_FOUND (0xc0000139).
+//! `tauri::test` links `comctl32!TaskDialogIndirect`, which only exists in the
+//! Common-Controls v6 that a manifest turns on. `tauri-build` 2.8 and later links
+//! that manifest into every target of the package, tests included; with an older
+//! one this exe dies on load with STATUS_ENTRYPOINT_NOT_FOUND (0xc0000139).
 
 use tauri::ipc::CallbackFn;
 use tauri::test::{mock_builder, mock_context, noop_assets};
