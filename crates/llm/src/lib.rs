@@ -55,6 +55,16 @@ pub trait InsightProvider: Send + Sync {
     async fn enhance(&self, prompt: &EnhancePrompt) -> Result<String, LlmError>;
 }
 
+/// The client that both providers use. Neither API redirects, and following one would send the
+/// key and the prompt to whatever server it points to: `reqwest` only drops the standard headers,
+/// like `Authorization`, and not `x-api-key` or `x-goog-api-key`.
+fn http_client() -> Result<reqwest::Client, LlmError> {
+    Ok(reqwest::Client::builder()
+        .timeout(HTTP_TIMEOUT)
+        .redirect(reqwest::redirect::Policy::none())
+        .build()?)
+}
+
 /// Backoff exponencial en segundos (1, 2, 4, …) usado cuando la respuesta no
 /// trae `retry-after`.
 fn backoff_secs(attempt: u32) -> u64 {
@@ -149,7 +159,7 @@ impl AnthropicProvider {
 
     /// Igual que `new` pero con base URL configurable (tests con wiremock).
     pub fn with_base(api_key: SecretString, model: String, base: String) -> Result<Self, LlmError> {
-        let http = reqwest::Client::builder().timeout(HTTP_TIMEOUT).build()?;
+        let http = http_client()?;
         Ok(Self {
             http,
             api_key,
@@ -245,7 +255,7 @@ impl GeminiProvider {
     }
 
     pub fn with_base(api_key: SecretString, model: String, base: String) -> Result<Self, LlmError> {
-        let http = reqwest::Client::builder().timeout(HTTP_TIMEOUT).build()?;
+        let http = http_client()?;
         Ok(Self {
             http,
             api_key,
@@ -361,6 +371,27 @@ mod tests {
 
     fn key() -> SecretString {
         SecretString::from("test-key".to_string())
+    }
+
+    #[tokio::test]
+    async fn no_provider_takes_the_key_to_another_server() {
+        let other = MockServer::start().await;
+        let server = MockServer::start().await;
+        // 307 repeats the POST as it was, with its headers and the prompt.
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(307).insert_header("location", other.uri()))
+            .mount(&server)
+            .await;
+
+        let providers: [Box<dyn InsightProvider>; 2] = [
+            Box::new(AnthropicProvider::with_base(key(), "m".into(), server.uri()).unwrap()),
+            Box::new(GeminiProvider::with_base(key(), "m".into(), server.uri()).unwrap()),
+        ];
+        for provider in providers {
+            let err = provider.enhance(&prompt()).await.unwrap_err();
+            assert!(matches!(err, LlmError::Api { status: 307, .. }), "{err:?}");
+        }
+        assert!(other.received_requests().await.unwrap().is_empty());
     }
 
     #[tokio::test]
