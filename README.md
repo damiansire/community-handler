@@ -227,9 +227,9 @@ boundaries below share that scope.
 
 - **What it protects.** The key is typed in the UI, crosses IPC once and is wrapped in
   [`secrecy::SecretString`](https://docs.rs/secrecy): never logged, never printed via
-  `Debug`, zeroized on drop; exposed only for the instant it takes to encode it in the
-  request URL. Network errors are stripped of their URL so the key cannot reach the
-  interface or the logs.
+  `Debug`, zeroized on drop; exposed only for the instant it takes to put it in a request
+  header (`x-goog-api-key`), never in the URL. Redirects are not followed, so it cannot
+  reach another server.
 - **What it does not protect.** The key is not persisted (asked every session) and the
   app does not defend against another process of the same user reading its memory.
   An OS keychain would be disproportionate here.

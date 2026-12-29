@@ -560,7 +560,7 @@ mod http_tests {
     }
 
     #[tokio::test]
-    async fn network_errors_never_show_the_api_key() {
+    async fn network_errors_show_neither_the_key_nor_the_address() {
         // Nothing listens on this port: the request fails before any response.
         let err = client_for("http://127.0.0.1:9")
             .fetch_community("UCmine", 1)
@@ -568,6 +568,7 @@ mod http_tests {
             .unwrap_err();
         let msg = format!("{err} / {err:?}");
         assert!(!msg.contains("test-key"), "the key leaked into: {msg}");
+        assert!(!msg.contains("UCmine"), "the address leaked into: {msg}");
     }
 
     #[tokio::test]
