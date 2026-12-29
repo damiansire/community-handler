@@ -10,7 +10,7 @@
 //! API— es **pura** (sin red), testeable con fixtures sin API key.
 //!
 //! Resiliencia de cuota (F4): el recorrido de un canal puede agotar la cuota
-//! diaria (10k u/día). Ante un error que NO sea `commentsDisabled` (típicamente
+//! diaria (10k u/día). Ante un error que no sea de un solo video (típicamente
 //! `quotaExceeded`) devolvemos **lo parcial acumulado** con un flag de
 //! incompleto, en lugar de descartar todo el progreso ya pagado en cuota.
 
@@ -66,6 +66,14 @@ impl YoutubeError {
     /// ¿Son los comentarios deshabilitados en ESTE video? (se saltea el video).
     pub fn is_comments_disabled(&self) -> bool {
         matches!(self, YoutubeError::Api { reason: Some(r), .. } if r == "commentsDisabled")
+    }
+
+    /// Was this video deleted after the channel listed it? (se saltea el video).
+    ///
+    /// `forbidden` does not count: a key without permission gets it for every video, and
+    /// skipping them all would show an empty channel as if it were complete.
+    pub fn is_video_not_found(&self) -> bool {
+        matches!(self, YoutubeError::Api { reason: Some(r), .. } if r == "videoNotFound")
     }
 }
 
@@ -658,7 +666,8 @@ impl YoutubeClient {
     }
 
     /// Ingesta de los videos de un canal, **resiliente** y con **topes** (F4):
-    /// - saltea videos con comentarios deshabilitados (`commentsDisabled`);
+    /// - saltea videos con comentarios deshabilitados (`commentsDisabled`) o borrados
+    ///   (`videoNotFound`);
     /// - corta al alcanzar `max_videos` / `max_comments` / `max_pages_per_video`
     ///   y devuelve lo parcial con `incomplete = true` (evita agotar la cuota);
     /// - ante `quotaExceeded` (o cualquier otro error a mitad), devuelve lo
@@ -705,7 +714,7 @@ impl YoutubeClient {
                     incomplete_reason = Some(reason);
                     break;
                 }
-                Err(e) if e.is_comments_disabled() => continue,
+                Err(e) if e.is_comments_disabled() || e.is_video_not_found() => continue,
                 Err(e) => {
                     // Cualquier otro error (típicamente cuota): cortamos pero
                     // conservamos lo ya traído. No perder trabajo pagado en cuota.
@@ -1652,6 +1661,62 @@ mod http_tests {
             .unwrap();
         assert_eq!(data.comments.len(), 2, "junta los de vidB, saltea vidA");
         assert!(!data.incomplete, "saltear no marca incompleto");
+    }
+
+    #[tokio::test]
+    async fn a_deleted_video_does_not_stop_the_channel() {
+        let server = MockServer::start().await;
+        Mock::given(path("/channels"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(channel_uploads("UP1")))
+            .mount(&server)
+            .await;
+        Mock::given(path("/playlistItems"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(playlist_page(&["deleted", "vidB"], None)),
+            )
+            .mount(&server)
+            .await;
+        Mock::given(path("/commentThreads"))
+            .and(query_param("videoId", "deleted"))
+            .respond_with(ResponseTemplate::new(404).set_body_json(api_error_body("videoNotFound")))
+            .mount(&server)
+            .await;
+        Mock::given(path("/commentThreads"))
+            .and(query_param("videoId", "vidB"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(page(0, 2, None)))
+            .mount(&server)
+            .await;
+
+        let data = client_for(&server.uri())
+            .ingest_channel_with("UCx", IngestLimits::unlimited())
+            .await
+            .unwrap();
+        assert_eq!(data.comments.len(), 2);
+        assert!(!data.incomplete, "{:?}", data.incomplete_reason);
+    }
+
+    #[tokio::test]
+    async fn a_key_without_permission_is_not_taken_for_a_missing_video() {
+        let server = MockServer::start().await;
+        Mock::given(path("/channels"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(channel_uploads("UP1")))
+            .mount(&server)
+            .await;
+        Mock::given(path("/playlistItems"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(playlist_page(&["vidA"], None)))
+            .mount(&server)
+            .await;
+        Mock::given(path("/commentThreads"))
+            .respond_with(ResponseTemplate::new(403).set_body_json(api_error_body("forbidden")))
+            .mount(&server)
+            .await;
+
+        let data = client_for(&server.uri())
+            .ingest_channel_with("UCx", IngestLimits::unlimited())
+            .await
+            .unwrap();
+        assert!(data.incomplete);
+        assert!(data.incomplete_reason.unwrap().contains("forbidden"));
     }
 
     #[tokio::test]
