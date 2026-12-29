@@ -96,6 +96,79 @@ pub fn detect_requests(text: &str) -> bool {
     PHRASES.iter().any(|p| normalized.contains(p))
 }
 
+/// Words that ask, greet or thank, without accents. They say how a comment is written and not what
+/// it is about, and they repeat more than any topic: without this list, "podrias hacer un tutorial
+/// de rosas" and "podrias hacer un tutorial de cactus" are one idea called "podrias".
+const NOT_A_TOPIC: &[&str] = &[
+    // español
+    "podrias",
+    "podria",
+    "podrian",
+    "podes",
+    "puedes",
+    "pueden",
+    "haga",
+    "hagan",
+    "hagas",
+    "haz",
+    "quiero",
+    "gustaria",
+    "seria",
+    "estaria",
+    "necesito",
+    "explicar",
+    "explica",
+    "explicas",
+    "tutorial",
+    "tutoriales",
+    "video",
+    "videos",
+    "canal",
+    "gracias",
+    "muchas",
+    "hola",
+    "saludos",
+    "dias",
+    "noches",
+    "porfa",
+    "favor",
+    "gusta",
+    "gusto",
+    "encanta",
+    "encanto",
+    "excelente",
+    "genial",
+    "increible",
+    "bueno",
+    "buena",
+    "buen",
+    "buenos",
+    "buenas",
+    // inglés
+    "please",
+    "make",
+    "could",
+    "want",
+    "need",
+    "channel",
+    "hello",
+    "thanks",
+    "thank",
+    "much",
+    "lot",
+    "great",
+    "good",
+    "nice",
+    "awesome",
+];
+
+/// The words of a comment that can name an idea.
+fn topic_tokens(text: &str) -> Vec<String> {
+    let mut tokens = content_tokens(text);
+    tokens.retain(|t| !NOT_A_TOPIC.contains(&t.as_str()));
+    tokens
+}
+
 /// Mina ideas de video desde los comentarios (F7). Agrupa cada comentario por su
 /// **tema dominante** —la keyword de contenido (F6) que más se repite en el
 /// corpus (frecuencia de documento)— clasifica la señal de demanda del grupo y
@@ -108,9 +181,9 @@ pub fn mine_video_ideas(comments: &[Comment]) -> Vec<VideoIdea> {
         return Vec::new();
     }
 
-    // Tokens de contenido por comentario (F6) y en cuántos comentarios aparece
-    // cada término (frecuencia de documento).
-    let per_comment: Vec<Vec<String>> = comments.iter().map(|c| content_tokens(&c.text)).collect();
+    // Palabras de tema por comentario y en cuántos comentarios aparece cada una
+    // (frecuencia de documento).
+    let per_comment: Vec<Vec<String>> = comments.iter().map(|c| topic_tokens(&c.text)).collect();
     let mut doc_freq: HashMap<&str, u64> = HashMap::new();
     for tokens in &per_comment {
         let mut seen: HashSet<&str> = HashSet::new();
@@ -243,6 +316,35 @@ mod tests {
         assert_eq!(signals.signal, DemandSignal::Question);
         // score = (1+2)+(1+5)+(1+1) = 11.
         assert_eq!(signals.score, 11);
+    }
+
+    #[test]
+    fn requests_about_different_topics_are_different_ideas() {
+        let comments = vec![
+            comment("c1", "podrias hacer un tutorial de rosas", 5),
+            comment("c2", "podrias hacer un tutorial de cactus", 3),
+            comment("c3", "podrian hacer un video de macetas", 2),
+            comment("c4", "please make a video about tomatoes", 1),
+        ];
+        let ideas = mine_video_ideas(&comments);
+        let seeds: Vec<_> = ideas.iter().map(|i| i.title_seed.as_str()).collect();
+        assert_eq!(seeds, ["rosas", "cactus", "macetas", "tomatoes"]);
+        assert!(ideas.iter().all(|i| i.signal == DemandSignal::Request));
+    }
+
+    #[test]
+    fn a_greeting_or_a_thank_you_is_not_an_idea() {
+        let comments = vec![
+            comment("c1", "gracias por el video", 40),
+            comment("c2", "hola, excelente video", 12),
+            comment("c3", "gracias, me sirvieron los injertos", 2),
+            comment("c4", "muchas gracias, buenas noches", 9),
+            comment("c5", "thank you so much, thanks a lot", 7),
+            comment("c6", "me encanta, increible", 5),
+        ];
+        let ideas = mine_video_ideas(&comments);
+        assert_eq!(ideas.len(), 1, "{ideas:?}");
+        assert_eq!(ideas[0].supporting_comment_ids, ["c3"]);
     }
 
     #[test]
