@@ -5,15 +5,18 @@
 //!
 //! Dominio puro: `lib.rs` arma los perfiles desde lo persistido y llama acá.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
 use crate::models::{Comment, VideoMeta};
-use crate::text::extract_keywords;
+use crate::text::{content_tokens, extract_keywords};
 
 /// Cuántas keywords top describen lo que "cubre" un canal.
 const TOP_KEYWORDS: usize = 12;
+/// How many of them can be words that most videos repeat. Some channels paste the same tags under
+/// every video, and without a limit those tags would leave no room for anything else.
+const MAX_REPEATED: usize = TOP_KEYWORDS / 2;
 
 /// Perfil agregado de un canal, derivado de su metadata de videos (+ comentarios
 /// si los hay). Los promedios son `None` cuando ningún video informa esa métrica
@@ -82,6 +85,42 @@ fn cadence_days(videos: &[VideoMeta]) -> Option<f64> {
     Some(total_secs as f64 / 86_400.0 / gaps)
 }
 
+/// Words that more than half of the videos have in their title or tags: what the channel is about.
+/// The ones that more titles say go first, because some channels paste the same tags every time.
+/// Between equals, the one that is said more times, counting the comments (`times_said`).
+///
+/// They need their own rule because tf-idf gives 0 to a word that is everywhere. Descriptions do
+/// not count: most channels paste the same links under every video.
+fn repeated_in_titles(videos: &[VideoMeta], times_said: &HashMap<&str, u64>) -> Vec<String> {
+    let mut in_titles: HashMap<String, usize> = HashMap::new();
+    let mut in_videos: HashMap<String, usize> = HashMap::new();
+    for video in videos {
+        let title: HashSet<String> = content_tokens(&video.title).into_iter().collect();
+        let mut words = title.clone();
+        words.extend(content_tokens(&video.tags.join(" ")));
+        for word in title {
+            *in_titles.entry(word).or_insert(0) += 1;
+        }
+        for word in words {
+            *in_videos.entry(word).or_insert(0) += 1;
+        }
+    }
+    let strength = |word: &str| {
+        (
+            in_titles.get(word).copied().unwrap_or(0),
+            in_videos[word],
+            times_said.get(word).copied().unwrap_or(0),
+        )
+    };
+    let mut repeated: Vec<String> = in_videos
+        .iter()
+        .filter(|(_, count)| **count >= 2 && **count * 2 > videos.len())
+        .map(|(word, _)| word.clone())
+        .collect();
+    repeated.sort_by(|a, b| strength(b).cmp(&strength(a)).then_with(|| a.cmp(b)));
+    repeated
+}
+
 /// Perfila un canal a partir de su metadata de videos (F9) y, opcionalmente, sus
 /// comentarios (para enriquecer las keywords). Reusa `extract_keywords` (F6).
 pub fn profile_channel(
@@ -96,9 +135,26 @@ pub fn profile_channel(
         .collect();
     docs.extend(comments.iter().map(|c| c.text.clone()));
 
-    let top_keywords = extract_keywords(&docs, TOP_KEYWORDS)
-        .into_iter()
-        .map(|k| k.term)
+    // First what the channel is about, then what sets its videos apart. The repeated words that
+    // do not fit in their part go last, in case there is room.
+    let keywords = extract_keywords(&docs, usize::MAX);
+    let times_said = keywords
+        .iter()
+        .map(|k| (k.term.as_str(), k.total_count))
+        .collect();
+    let mut about = repeated_in_titles(videos, &times_said);
+    let left_over = about.split_off(about.len().min(MAX_REPEATED));
+    let distinctive = keywords
+        .iter()
+        .map(|k| k.term.clone())
+        .filter(|term| !about.contains(term) && !left_over.contains(term))
+        .take(TOP_KEYWORDS);
+    let top_keywords: Vec<String> = about
+        .iter()
+        .cloned()
+        .chain(distinctive)
+        .chain(left_over.iter().cloned())
+        .take(TOP_KEYWORDS)
         .collect();
 
     ChannelProfile {
@@ -261,6 +317,190 @@ mod tests {
             .find(|g| g.kind == BenchmarkGapKind::MissingKeywords)
             .unwrap();
         assert!(kw.detail.contains("react"));
+    }
+
+    #[test]
+    fn the_topic_of_every_video_leads_the_profile_and_is_a_gap() {
+        // A channel about gardening: every video says it, and each one adds its own words.
+        let rival = profile_channel(
+            "rival",
+            &[
+                video(
+                    "a",
+                    "rival",
+                    1,
+                    Some(10),
+                    "jardineria tomates riego semillas abono",
+                ),
+                video(
+                    "b",
+                    "rival",
+                    2,
+                    Some(10),
+                    "jardineria rosas poda injertos macetas",
+                ),
+                video(
+                    "c",
+                    "rival",
+                    3,
+                    Some(10),
+                    "jardineria cactus arena piedras invierno",
+                ),
+            ],
+            &[],
+        );
+        assert_eq!(rival.top_keywords[0], "jardineria");
+
+        let mine = profile_channel("yo", &[video("d", "yo", 1, Some(10), "cocina")], &[]);
+        let report = benchmark(mine, vec![rival]);
+        let gap = report
+            .gaps
+            .iter()
+            .find(|g| g.kind == BenchmarkGapKind::MissingKeywords)
+            .unwrap();
+        assert!(gap.detail.contains("jardineria"), "{}", gap.detail);
+    }
+
+    #[test]
+    fn the_same_links_under_every_video_are_not_a_topic() {
+        let titles = [
+            "jardineria tomates",
+            "jardineria rosas",
+            "jardineria cactus",
+        ];
+        let videos: Vec<_> = titles
+            .iter()
+            .enumerate()
+            .map(|(i, title)| VideoMeta {
+                description: "Suscribite https://example.com/discord https://example.com/tienda"
+                    .into(),
+                ..video(&format!("v{i}"), "rival", i as u32 + 1, Some(10), title)
+            })
+            .collect();
+        let profile = profile_channel("rival", &videos, &[]);
+        assert_eq!(profile.top_keywords[0], "jardineria");
+        for topic in ["tomates", "rosas", "cactus"] {
+            let place = |word: &str| profile.top_keywords.iter().position(|k| k == word);
+            let links = place("https").unwrap_or(usize::MAX);
+            assert!(
+                place(topic).is_some_and(|i| i < links),
+                "{:?}",
+                profile.top_keywords
+            );
+        }
+    }
+
+    #[test]
+    fn the_same_tags_on_every_video_leave_room_for_the_rest() {
+        let titles = [
+            "jardineria tomates",
+            "jardineria rosas",
+            "jardineria cactus",
+        ];
+        let videos: Vec<_> = titles
+            .iter()
+            .enumerate()
+            .map(|(i, title)| VideoMeta {
+                tags: ('a'..='p').map(|c| format!("etiqueta{c}")).collect(),
+                ..video(&format!("v{i}"), "rival", i as u32 + 1, Some(10), title)
+            })
+            .collect();
+        let profile = profile_channel("rival", &videos, &[]);
+        assert_eq!(profile.top_keywords[0], "jardineria");
+        for topic in ["tomates", "rosas", "cactus"] {
+            assert!(
+                profile.top_keywords.iter().any(|k| k == topic),
+                "{:?}",
+                profile.top_keywords
+            );
+        }
+    }
+
+    #[test]
+    fn the_same_tags_do_not_come_back_with_the_comments() {
+        // With a comment, a word that every video has is no longer in every text: tf-idf gives
+        // it a weight again.
+        let videos: Vec<_> = ["tomates", "rosas", "cactus"]
+            .iter()
+            .enumerate()
+            .map(|(i, title)| VideoMeta {
+                tags: ('a'..='p').map(|c| format!("etiqueta{c}")).collect(),
+                ..video(&format!("v{i}"), "rival", i as u32 + 1, Some(10), title)
+            })
+            .collect();
+        let comments: Vec<_> = (0..3)
+            .map(|i| Comment {
+                id: format!("c{i}"),
+                video_id: "v0".into(),
+                author_channel_id: "ana".into(),
+                text: "hola".into(),
+                like_count: 0,
+                published_at: videos[0].published_at,
+            })
+            .collect();
+        let profile = profile_channel("rival", &videos, &comments);
+        for topic in ["tomates", "rosas", "cactus"] {
+            assert!(
+                profile.top_keywords.iter().any(|k| k == topic),
+                "{:?}",
+                profile.top_keywords
+            );
+        }
+    }
+
+    #[test]
+    fn a_topic_that_is_only_in_the_tags_is_kept_when_people_talk_about_it() {
+        let tags = [
+            "agua",
+            "balcon",
+            "casa",
+            "diy",
+            "ecologia",
+            "flores",
+            "hogar",
+            "jardineria",
+        ];
+        let videos: Vec<_> = ["tomates", "rosas", "cactus"]
+            .iter()
+            .enumerate()
+            .map(|(i, title)| VideoMeta {
+                tags: tags.map(String::from).to_vec(),
+                ..video(&format!("v{i}"), "rival", i as u32 + 1, Some(10), title)
+            })
+            .collect();
+        let comments: Vec<_> = (0..60)
+            .map(|i| Comment {
+                id: format!("c{i}"),
+                video_id: "v0".into(),
+                author_channel_id: "ana".into(),
+                text: "amo la jardineria".into(),
+                like_count: 0,
+                published_at: videos[0].published_at,
+            })
+            .collect();
+        let profile = profile_channel("rival", &videos, &comments);
+        assert_eq!(profile.top_keywords[0], "jardineria");
+    }
+
+    #[test]
+    fn many_comments_do_not_hide_what_the_titles_repeat() {
+        let videos = [
+            video("a", "rival", 1, Some(10), "jardineria tomates"),
+            video("b", "rival", 2, Some(10), "jardineria rosas"),
+        ];
+        let comments: Vec<_> = (0..200)
+            .map(|i| Comment {
+                id: format!("c{i}"),
+                video_id: "a".into(),
+                author_channel_id: "ana".into(),
+                text: format!("gracias por el video, saludos desde lejos, palabra{i}"),
+                like_count: 0,
+                published_at: videos[0].published_at,
+            })
+            .collect();
+        let profile = profile_channel("rival", &videos, &comments);
+        assert_eq!(profile.top_keywords[0], "jardineria");
+        assert_eq!(profile.top_keywords.len(), TOP_KEYWORDS);
     }
 
     #[test]
