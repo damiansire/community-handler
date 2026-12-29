@@ -51,8 +51,9 @@ son léxicos genéricos en español: no llevan nombres de personajes, de canales
 unidad por 100 hilos); los hilos con más respuestas de las que la API incluye se completan
 con `comments.list` (1 unidad c/u); los títulos, con `videos.list`. No hace falta OAuth para
 leer. El canal se ingresa en la interfaz: el código no trae ninguno. La clave se pide en la
-interfaz, vive solo en memoria (`SecretString`) y se quita la URL de los errores de red para
-que nunca se imprima. Tope por defecto: 30 páginas; si se alcanza o se acaba la cuota, se
+interfaz, vive solo en memoria (`SecretString`) y viaja en un encabezado, nunca en la URL, para
+que no quede en un registro ni en un mensaje de error; tampoco se siguen redirecciones, que la
+llevarían a otro servidor. Tope por defecto: 30 páginas; si se alcanza o se acaba la cuota, se
 muestra lo leído marcado como parcial.
 
 ## D-7 — TikTok se importa de un archivo JSON

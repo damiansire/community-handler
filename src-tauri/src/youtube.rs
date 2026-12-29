@@ -17,6 +17,7 @@
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
+use reqwest::header::HeaderValue;
 use sdp_core::{Comment, Commenter, SearchHit, SearchPlan, VideoMeta};
 use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
@@ -26,6 +27,9 @@ mod community;
 
 const API: &str = "https://www.googleapis.com/youtube/v3";
 const HTTP_TIMEOUT: Duration = Duration::from_secs(15);
+/// Google reads the API key from this header the same as from `?key=`. A URL ends up in
+/// proxy logs and in error messages; a header does not.
+const API_KEY_HEADER: &str = "x-goog-api-key";
 
 #[derive(Debug, thiserror::Error)]
 pub enum YoutubeError {
@@ -42,6 +46,8 @@ pub enum YoutubeError {
     },
     #[error("respuesta inesperada de la API: {0}")]
     Shape(String),
+    #[error("la API key tiene espacios o caracteres que no son válidos: copiala de nuevo")]
+    InvalidKey,
 }
 
 fn reason_suffix(reason: &Option<String>) -> String {
@@ -422,7 +428,7 @@ pub struct SearchResults {
 
 /// Cliente de la YouTube Data API v3. La API key se guarda envuelta en
 /// `SecretString` (F2): no se loguea ni se imprime por `Debug`, y se zeroiza al
-/// dropearse. Se expone solo el tiempo justo para encodearla en la URL.
+/// dropearse. Se expone solo el tiempo justo para ponerla en el encabezado.
 pub struct YoutubeClient {
     http: reqwest::Client,
     api_key: SecretString,
@@ -441,7 +447,12 @@ impl YoutubeClient {
     /// paralela), incluyendo el armado real de la URL y la clasificación de errores
     /// (auditoría P3).
     pub fn with_base(api_key: SecretString, base: String) -> Result<Self, YoutubeError> {
-        let http = reqwest::Client::builder().timeout(HTTP_TIMEOUT).build()?;
+        // The API never redirects. Following one would send the key header to whatever
+        // server it points to: reqwest only drops the standard ones, like `Authorization`.
+        let http = reqwest::Client::builder()
+            .timeout(HTTP_TIMEOUT)
+            .redirect(reqwest::redirect::Policy::none())
+            .build()?;
         Ok(Self {
             http,
             api_key,
@@ -456,27 +467,25 @@ impl YoutubeClient {
         path: &str,
         params: &[(&str, &str)],
     ) -> Result<T, YoutubeError> {
-        // Construimos el query manualmente para incluir la key sin que quede
-        // pegada como campo persistente. `encode` evita inyección por id raro.
-        let mut url = format!(
-            "{}/{path}?key={}",
-            self.base,
-            urlencoding::encode(self.key())
-        );
+        // `encode` evita inyección por id raro.
+        let mut url = format!("{}/{path}", self.base);
+        let mut separator = '?';
         for (k, v) in params {
             if !v.is_empty() {
-                url.push('&');
+                url.push(separator);
+                separator = '&';
                 url.push_str(&urlencoding::encode(k));
                 url.push('=');
                 url.push_str(&urlencoding::encode(v));
             }
         }
 
-        // `without_url`: the request URL carries the API key, so a network error
-        // must never print it (the message reaches the UI and the logs).
+        // `without_url`: the message reaches the UI and the logs, and what failed is
+        // enough there. The address would only add the channel that was being read.
         let resp = self
             .http
             .get(&url)
+            .header(API_KEY_HEADER, self.key_header()?)
             .send()
             .await
             .map_err(reqwest::Error::without_url)?;
@@ -490,9 +499,18 @@ impl YoutubeClient {
             .map_err(|e| YoutubeError::Shape(format!("no se pudo parsear {path}: {e}")))
     }
 
-    /// Expone la key el menor tiempo posible (solo para encodearla en la URL).
-    fn key(&self) -> &str {
-        self.api_key.expose_secret()
+    /// Expone la key el menor tiempo posible (solo para armar el encabezado). Marked as
+    /// sensitive, so `Debug` prints `Sensitive` instead of the key.
+    fn key_header(&self) -> Result<HeaderValue, YoutubeError> {
+        let key = self.api_key.expose_secret();
+        // A header accepts spaces and accents, but no key has them: it was pasted wrong, and
+        // Google would only answer that it is not valid.
+        if !key.bytes().all(|b| b.is_ascii_graphic()) {
+            return Err(YoutubeError::InvalidKey);
+        }
+        let mut value = HeaderValue::from_str(key).map_err(|_| YoutubeError::InvalidKey)?;
+        value.set_sensitive(true);
+        Ok(value)
     }
 
     /// Trae los comentarios top-level de un video (paginado), respetando dos
@@ -1211,7 +1229,7 @@ mod real_api_tests {
 #[cfg(test)]
 mod http_tests {
     use super::*;
-    use wiremock::matchers::{path, query_param, query_param_is_missing};
+    use wiremock::matchers::{header, path, query_param, query_param_is_missing};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     /// Cliente real apuntado al `MockServer` en lugar de googleapis.
@@ -1372,6 +1390,65 @@ mod http_tests {
         assert_eq!(res.hits.len(), 2, "conserva la página ya paga");
         assert!(res.incomplete, "debe marcar incompleto por cuota");
         assert!(res.incomplete_reason.is_some());
+    }
+
+    #[tokio::test]
+    async fn sends_the_key_in_a_header_and_never_in_the_url() {
+        let server = MockServer::start().await;
+        Mock::given(path("/videos"))
+            .and(header(API_KEY_HEADER, "test-key"))
+            .and(query_param("id", "vid1"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(video_meta_page("vid1")))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let c = client_for(&server.uri());
+        let metas = c.fetch_video_meta(&["vid1".to_string()]).await.unwrap();
+        assert_eq!(metas.len(), 1);
+
+        for request in server.received_requests().await.unwrap() {
+            assert!(
+                !request.url.as_str().contains("test-key"),
+                "the key travelled in the URL"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn does_not_take_the_key_to_another_server() {
+        let other = MockServer::start().await;
+        Mock::given(path("/videos"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(video_meta_page("vid1")))
+            .expect(0)
+            .mount(&other)
+            .await;
+        let server = MockServer::start().await;
+        Mock::given(path("/videos"))
+            .respond_with(
+                ResponseTemplate::new(302)
+                    .insert_header("location", format!("{}/videos", other.uri())),
+            )
+            .mount(&server)
+            .await;
+
+        let c = client_for(&server.uri());
+        let err = c.fetch_video_meta(&["vid1".to_string()]).await.unwrap_err();
+        assert!(matches!(err, YoutubeError::Api { status: 302, .. }));
+    }
+
+    #[tokio::test]
+    async fn a_key_pasted_wrong_is_named_without_printing_it() {
+        for key in ["pasted key", "pasted\nkey", "pastedkéy"] {
+            let c = YoutubeClient::with_base(
+                SecretString::from(key.to_string()),
+                "http://127.0.0.1:1".to_string(),
+            )
+            .unwrap();
+            let err = c.fetch_video_meta(&["vid1".to_string()]).await.unwrap_err();
+            assert!(matches!(err, YoutubeError::InvalidKey), "{err:?}");
+            assert!(!format!("{err} {err:?}").contains("pasted"));
+        }
     }
 
     /// Una respuesta de `videos.list` con un único item de id `vid`.
