@@ -75,6 +75,11 @@ impl YoutubeError {
     pub fn is_video_not_found(&self) -> bool {
         matches!(self, YoutubeError::Api { reason: Some(r), .. } if r == "videoNotFound")
     }
+
+    /// Was this comment deleted after its thread was listed?
+    pub fn is_comment_not_found(&self) -> bool {
+        matches!(self, YoutubeError::Api { reason: Some(r), .. } if r == "commentNotFound")
+    }
 }
 
 /// Lo que devuelve una ingesta. `incomplete` marca que se cortó a mitad

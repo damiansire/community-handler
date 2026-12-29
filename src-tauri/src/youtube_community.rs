@@ -8,7 +8,7 @@
 //! This is a child module of `youtube` so it can reuse the private client
 //! (`get`, the API key and the shared comment structs) without widening them.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use chrono::{DateTime, Utc};
 use sdp_core::{Community, Message, Platform, Post, Thread};
@@ -224,14 +224,21 @@ impl YoutubeClient {
         }
 
         // Replies the API did not embed (it returns at most a handful per thread).
+        let mut deleted: HashSet<String> = HashSet::new();
         for (thread, missing) in threads.iter_mut().filter(|(_, m)| *m > 0) {
             match self
                 .all_replies(&thread.root.id, channel_id, fetched_at)
                 .await
             {
+                // The thread said that it had more replies than the ones that came with it, so
+                // an empty list means that something was deleted meanwhile. Keep the ones that came.
+                Ok(all) if all.is_empty() => {}
                 Ok(all) => {
                     thread.replies = all;
                     *missing = 0;
+                }
+                Err(e) if e.is_comment_not_found() => {
+                    deleted.insert(thread.root.id.clone());
                 }
                 Err(e) => {
                     fetch.incomplete = true;
@@ -239,6 +246,11 @@ impl YoutubeClient {
                     break;
                 }
             }
+        }
+
+        if !deleted.is_empty() {
+            tracing::info!("{} deleted threads were left out", deleted.len());
+            threads.retain(|(thread, _)| !deleted.contains(&thread.root.id));
         }
 
         // Titles of the videos, from `videos.list` (1 unit per 50).
@@ -496,6 +508,86 @@ mod http_tests {
         let pending = sdp_core::pending(&c.threads);
         let ids: Vec<_> = pending.iter().map(|p| p.message.id.as_str()).collect();
         assert_eq!(ids, ["t1", "t2.r2", "t2.r3", "t3"]);
+    }
+
+    #[tokio::test]
+    async fn a_comment_deleted_meanwhile_does_not_stop_the_other_threads() {
+        let server = MockServer::start().await;
+        Mock::given(path("/commentThreads"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "items": [
+                    thread("deleted", "UCana", "vidA", 9, vec![]),
+                    thread("t2", "UCana", "vidA", 1, vec![])
+                ]
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(path("/comments"))
+            .and(query_param("parentId", "deleted"))
+            .respond_with(ResponseTemplate::new(404).set_body_json(serde_json::json!({
+                "error": { "code": 404, "message": "x", "errors": [{ "reason": "commentNotFound" }] }
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(path("/comments"))
+            .and(query_param("parentId", "t2"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "items": [comment("t2.r1", "UCmine", "gracias", "2026-11-30T11:00:00Z", "vidA")]
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(path("/videos"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(serde_json::json!({ "items": [] })),
+            )
+            .mount(&server)
+            .await;
+
+        let fetch = client_for(&server.uri())
+            .fetch_community("UCmine", 1)
+            .await
+            .unwrap();
+        assert!(!fetch.incomplete, "{:?}", fetch.incomplete_reason);
+        // t2 is answered. Without its reply it would be shown as waiting for one.
+        let ids: Vec<_> = fetch
+            .community
+            .threads
+            .iter()
+            .map(|t| t.root.id.as_str())
+            .collect();
+        assert_eq!(ids, ["t2"]);
+        assert!(sdp_core::pending(&fetch.community.threads).is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_empty_list_of_replies_does_not_erase_the_ones_that_came() {
+        let server = MockServer::start().await;
+        let ours = comment("t1.r1", "UCmine", "gracias", "2026-11-30T11:00:00Z", "vidA");
+        Mock::given(path("/commentThreads"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "items": [thread("t1", "UCana", "vidA", 9, vec![ours])]
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(path("/comments"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(serde_json::json!({ "items": [] })),
+            )
+            .mount(&server)
+            .await;
+        Mock::given(path("/videos"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(serde_json::json!({ "items": [] })),
+            )
+            .mount(&server)
+            .await;
+
+        let fetch = client_for(&server.uri())
+            .fetch_community("UCmine", 1)
+            .await
+            .unwrap();
+        assert_eq!(fetch.community.threads[0].replies.len(), 1);
+        assert!(sdp_core::pending(&fetch.community.threads).is_empty());
     }
 
     #[tokio::test]
